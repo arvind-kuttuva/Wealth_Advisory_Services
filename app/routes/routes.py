@@ -6,9 +6,11 @@ from pydantic import BaseModel
 from langchain.messages import HumanMessage, AIMessage
 
 from app.ingestion.ingestion import ingest_pdf
-from app.retrieval.retrieval_hybrid import query_documents
+from app.retrieval.retrieval_hybrid import query_documents, wealth_assistant
 
-router = APIRouter() #groups all api's and attaches it to the app/webserver in main.py
+router = APIRouter(
+    prefix = "/api/v1"
+) #groups all api's and attaches it to the app/webserver in main.py
 
 UPLOAD_DIR = "uploaded_files" # same as ./uploaded_files
 os.makedirs(UPLOAD_DIR, exist_ok=True) #create the folder if it did not exist
@@ -44,27 +46,54 @@ async def upload_file(file: UploadFile = File(...)): #when api/endpoint is calle
 
 # Request schema
 class ChatRequest(BaseModel):
-    messages: list
+    query: str
 
 # Response schema
-class ChatResponse(BaseModel):
-    response: str
+# class ChatResponse(BaseModel):
+#     response: str
 
-@router.post("/chat", response_model=ChatResponse)
-def chat_endpoint(req: ChatRequest):
+@router.post("/chat")
+def chat_endpoint(request: ChatRequest):
     try:
         # Convert dict messages → LangChain messages
-        lc_messages = []
-        for msg in req.messages:
-            if msg["role"] == "user":
-                lc_messages.append(HumanMessage(content=msg["content"]))
-            else:
-                lc_messages.append(AIMessage(content=msg["content"]))
+        # lc_messages = []
+        # for msg in req.messages:
+        #     if msg["role"] == "user":
+        #         lc_messages.append(HumanMessage(content=msg["content"]))
+        #     else:
+        #         lc_messages.append(AIMessage(content=msg["content"]))
 
         # Invoke model
-        response = query_documents("can I buy a car?")
+        # print("inside chat endpoint")
+        results = wealth_assistant(request.query)
+        
+        # print(f"back to routes {results}")
+        return {"results": results}
+        # return results
+        
+        
+        # results = query_documents(request.query)
+        # print("back from service")
+        # print(f"results =  {results}")
 
-        return {"response": response}
+        # for i, item in enumerate(results, 1):
+        #     metadata = item["metadata"]
+        #     print(f"""\n[{i}] Source: {metadata.get('source')} |
+        #         page: {metadata.get('page')}""")
+        #     print(item["content"][:400])
+
+        # #return {"response": response}
+        # return {"results": results}
+        # return {
+        #     "results": [
+        #         {
+        #             "content": row["content"],
+        #             "metadata": row["metadata"],
+        #             "fts_rank": round(float(row["fts_rank"]), 4),
+        #         }
+        #         for row in rows
+        #     ]
+        # }
 
     except Exception as e:
         return {"response": f"Error: {str(e)}"}

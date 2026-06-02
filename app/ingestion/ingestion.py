@@ -59,6 +59,7 @@ def add_texts_with_retry(
             else:
                 print("Max retries exceeded.")
                 return False
+     
 
 def ingest_pdf(file_path):
    print("Ingestion Started")
@@ -70,13 +71,17 @@ def ingest_pdf(file_path):
    print("Pages : ", len(docs))
 
 
+
    # 2. Metadata enrichment
    for doc in docs:
+       content = doc.page_content
+
+       question_id = extract_question_id(content)
        doc.metadata.update({
            "source": file_path,
            "document_extension": "pdf",
-           "page": doc.metadata.get("page"),
-           "last_updated": os.path.getmtime(file_path)
+           "page": int(doc.metadata.get("page"))+1,
+           "last_updated": os.path.getmtime(file_path)          
        })
 
 

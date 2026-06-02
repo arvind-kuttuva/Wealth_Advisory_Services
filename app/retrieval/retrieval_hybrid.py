@@ -5,6 +5,10 @@ from dotenv import load_dotenv
 import psycopg
 from psycopg.rows import dict_row
 
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+from app.prompts.systemprompts import RAG_SYSTEM_PROMPT
+
 load_dotenv()
 
 #PGVector connection string uses SQLA1chemy format: postgresql+psycopg://...
@@ -38,26 +42,32 @@ def _detect_mode(query: str) -> str:
 
 #vector search
 def query_documents(query: str,k: int = 5) -> list[dict]:
+    print("query_documents")
     mode = _detect_mode(query)
 
     if mode == "keyword":
+        print("keyword")
         return fts_search(query, k=k)
 
     if mode == "hybrid":
+        print("hybrid")
         return _hybrid_search(query, k=k)
 
     #vector - long natural lang qn
     vector_store = get_vector_store()
     docs = vector_store.similarity_search(query, k=k)
+    print("vector search")
     return [{"content": doc.page_content, "metadata": doc.metadata} for doc in docs]
 
-    vector_store = get_vector_store(collection_name="hr_support_desk")
-    results = vector_store.similarity_search(query, k=k)
-    return results
+    # vector_store = get_vector_store(collection_name="hr_support_desk")
+    # results = vector_store.similarity_search(query, k=k)
+    # return results
 
 #fts search
-def fts_search(query: str, k: int=5, collection_name: str = "hr_support_desk") -> list[dict]:
-
+@tool()
+def fts_search(query: str, k: int=3, collection_name: str = "hr_support_desk") -> list[dict]:
+    """full text search for abbreviations and queries that match the regular expression patterns"""
+    print("inside fts_search")
     sql = """
        SELECT
            e.document                                               AS content,
@@ -86,13 +96,16 @@ def fts_search(query: str, k: int=5, collection_name: str = "hr_support_desk") -
         {
             "content": row["content"],
             "metadata": row["metadata"],
-            "fts_rank": round(float(row["fts_rank"]), 4),
+            # "fts_rank": round(float(row["fts_rank"]), 4),
         }
         for row in rows
     ]
 
 #hybrid search
-def _hybrid_search(query: str, k: int = 5) -> list[dict]:
+@tool()
+def _hybrid_search(query: str, k: int = 3) -> list[dict]:
+    """ combination of vector_search and full text search"""
+    print("inside hybrid search")
     vector_store = get_vector_store()
     vector_docs = vector_store.similarity_search(query, k=k)
     fts_docs = fts_search(query, k=k)
@@ -109,7 +122,8 @@ def _hybrid_search(query: str, k: int = 5) -> list[dict]:
     for rank, item in enumerate(fts_docs):
         key = item["content"][:120]
         rrf_scores[key] = rrf_scores.get(key,0) + 1 / (60+ rank +1)
-        chunk_map[key] = {"content": doc.page_content, "metadata": doc.metadata}
+        # chunk_map[key] = {"content": doc.page_content, "metadata": doc.metadata}
+        chunk_map[key] = {"content": item[content],"metadata": item[metadata]}
 
     ranked = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
     return [chunk_map[key] for key,_ in ranked[:k]]
@@ -124,3 +138,40 @@ if __name__ == "__main__":
         print(f"""\n[{i}] Source: {metadata.get('source')} |
             page: {metadata.get('page')}""")
         print(item["content"][:400])
+
+
+#vector search
+@tool()
+def vector_search(query: str,k: int = 3) -> list[dict]:
+    """ go to the vector store and get the details"""
+    print("inside vector search")
+    vector_store = get_vector_store()
+    docs = vector_store.similarity_search(query, k=k)    
+    return [{"content": doc.page_content, "metadata": doc.metadata} for doc in docs]
+
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(
+    model=os.getenv("OPENAI_MODEL"),
+    temperature=0.2)
+
+def wealth_assistant(query: str):
+    print("inside wealth assitant")    
+    my_agent = create_agent(
+        model=llm, #brain
+        tools =[vector_search, fts_search ], #register the tool. Its an array as it can have many tools
+        system_prompt = RAG_SYSTEM_PROMPT          
+    )
+    
+    response = my_agent.invoke(
+        {
+            "messages": [
+                {
+                    "role": "user", 
+                    "content": f"Generate RAG based response ffor the query {query}"
+                }
+            ]
+        }
+    )
+    print(f"inside wealth_assitant returning response")
+    return response["messages"][-1].text

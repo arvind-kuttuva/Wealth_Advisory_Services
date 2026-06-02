@@ -1,7 +1,7 @@
 import streamlit as st
 import requests
 
-BACKEND_URL = "http://localhost:8000/upload"
+BACKEND_URL = "http://localhost:8000/api/v1/upload"
 
 st.set_page_config(page_title="Upload PDF", page_icon="📄")
 
